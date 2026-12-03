@@ -6,7 +6,7 @@ from ui_theme import apply_theme, action_icon
 from pathlib import Path
 from collections import OrderedDict
 from PySide6.QtCore import Qt, QSize, QRect, QRectF, QPointF, Signal, QObject, QRunnable, QThreadPool, QTimer, QMimeData, QItemSelectionModel, QSettings, QEvent
-from PySide6.QtGui import QImage, QPixmap, QPainter, QColor, QPen, QAction, QKeySequence, QFontDatabase, QFont, QShortcut, QDrag, QIcon
+from PySide6.QtGui import QImage, QPixmap, QPainter, QColor, QPen, QAction, QKeySequence, QFontDatabase, QFont, QShortcut, QDrag, QIcon, QKeyEvent
 from PySide6.QtWidgets import (QApplication, QMainWindow, QWidget, QListWidget, QListWidgetItem,
     QAbstractItemView, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QSplitter, QFileDialog,
     QMessageBox, QSpinBox, QAbstractSpinBox, QComboBox, QProgressBar, QStyledItemDelegate, QLayout, QInputDialog, QCheckBox, QLineEdit, QMenu, QDockWidget, QToolButton, QButtonGroup, QStyle, QStackedWidget, QGridLayout, QSizePolicy)
@@ -440,7 +440,7 @@ class Canvas(QWidget):
 class Window(QMainWindow):
     shareStage=Signal(str)
     def __init__(self):
-        super().__init__();self._placement_ready=False;self._restoring_placement=False;self._last_window_geometry=None;self._minimized_geometry=None; self.setWindowTitle('Photo · 그림 정리와 편집 v0.2.102'); self.resize(1400,900)
+        super().__init__();self._placement_ready=False;self._restoring_placement=False;self._last_window_geometry=None;self._minimized_geometry=None; self.setWindowTitle('Photo · 그림 정리와 편집 v0.2.103'); self.resize(1400,900)
         self.setWindowIcon(QIcon(str(Path(__file__).parent/'assets'/'photo.png')))
         self.settings=QSettings('PhotoOrganizer','Photo')
         legacy_size=self.settings.value('tools/size',50,type=int)
@@ -645,6 +645,7 @@ class Window(QMainWindow):
         self.update_history_controls()
         self.setAcceptDrops(True)
         self.header.installEventFilter(self);self.adjust_header()
+        QApplication.instance().installEventFilter(self)
         saved_geometry=self.settings.value('layout/windowGeometry')
         if saved_geometry is not None:self.restoreGeometry(saved_geometry)
         self._last_window_geometry=self.saveGeometry();self._placement_ready=True
@@ -736,6 +737,24 @@ class Window(QMainWindow):
         self.remember_window_geometry()
 
     def eventFilter(self,watched,event):
+        if (event.type() in (QEvent.Type.ShortcutOverride, QEvent.Type.KeyPress)
+                and event.key() in (Qt.Key.Key_Up, Qt.Key.Key_Down)
+                and event.modifiers() == Qt.KeyboardModifier.NoModifier
+                and isinstance(watched, QWidget) and watched.window() is self
+                and QApplication.activeModalWidget() is None):
+            if event.type() == QEvent.Type.KeyPress:
+                if self.cut_editor is not None:
+                    self.finish_cut_mode(True)
+                if self.crop_editor is not None:
+                    self.finish_crop_mode(True)
+                    if self.crop_editor is not None:
+                        event.accept()
+                        return True
+                self.list.setFocus(Qt.FocusReason.ShortcutFocusReason)
+                key = QKeyEvent(QEvent.Type.KeyPress, event.key(), Qt.KeyboardModifier.NoModifier)
+                self.list.keyPressEvent(key)
+            event.accept()
+            return True
         if watched is self.header and event.type()==QEvent.Type.Resize:self.adjust_header()
         return super().eventFilter(watched,event)
     def adjust_header(self):
